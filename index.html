@@ -869,6 +869,10 @@ body.sf .subnav:empty{display:none}body.sf .subnav:empty+.filters{border-top:1px
 .cbi .go{flex:1;min-height:40px;border:0;border-radius:9px;background:#0a1f3d;color:#e6c97d;font:inherit;font-weight:700;cursor:pointer}
 .cbi .later{min-height:40px;border:1px solid var(--line-2);border-radius:9px;background:none;color:var(--ink);font:inherit;padding:0 14px;cursor:pointer}
 @media(max-width:820px){.cbi{left:16px;right:16px;width:auto;bottom:calc(76px + env(safe-area-inset-bottom,0px))}}
+/* "New lead data is ready" bar */
+.cbnew{position:fixed;z-index:65;left:50%;transform:translateX(-50%);top:calc(12px + env(safe-area-inset-top,0px));display:flex;align-items:center;gap:10px;background:#0a1f3d;color:#fff;border-radius:999px;padding:6px 6px 6px 16px;font-size:14px;box-shadow:0 12px 30px -12px rgba(5,14,30,.6);max-width:calc(100vw - 24px)}
+.cbnew button{border:0;border-radius:999px;background:#e6c97d;color:#0a1f3d;font:inherit;font-weight:700;padding:7px 14px;cursor:pointer;min-height:34px}
+.cbnew .x{background:none;color:#cfd8ea;font-size:20px;padding:0 8px}
 </style>
 </head>
 <body>
@@ -3303,7 +3307,7 @@ route(); apply(); today(); homeCharts(); agents(); heroTarget(); if(typeof ui2In
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult,
   sendSignInLinkToEmail, isSignInWithEmailLink, signInWithEmailLink, signOut, setPersistence, browserLocalPersistence } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, collection, doc, getDoc, getDocs, setDoc, addDoc, updateDoc, deleteDoc, query, where, orderBy, limit,
+import { getFirestore, collection, doc, getDoc, getDocs, getDocsFromServer, setDoc, addDoc, updateDoc, deleteDoc, query, where, orderBy, limit,
   onSnapshot, serverTimestamp, writeBatch, deleteField } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const CONFIG = {
@@ -3414,22 +3418,39 @@ async function gunzipNative(bytes) { const ds = new DecompressionStream("gzip");
 async function gzip(bytes) { const cs = new CompressionStream("gzip"); const out = new Response(new Blob([bytes]).stream().pipeThrough(cs)); return new Uint8Array(await out.arrayBuffer()); }
 
 // retry while the hourly refresh is rewriting the data (a few seconds) or the connection drops, instead of showing an error
-async function loadData(path) {
+async function loadData(path, parse = true) {
   for (let tries = 0; ; tries++) {
-    try { return await loadDataOnce(path); }
+    try { return await loadDataOnce(path, parse); }
     catch (e) { const t = (e.message || "") + " " + (e.code || ""), busy = /being updated/.test(t), net = /offline|unavailable|network|fetch|deadline|timed? ?out/i.test(t);
       if ((busy && tries < 24) || (net && tries < 5)) { msg(busy ? "The data is being refreshed. Loading again in a few seconds…" : "Connection problem. Trying again…"); await new Promise(r => setTimeout(r, busy ? 5000 : 3000)); continue; }
       throw e; } }
 }
-async function loadDataOnce(path) {
-  const snap = await getDocs(collection(db, path));
+// always from the server: when the connection is slow, getDocs could quietly return an empty cache ("No data yet")
+async function loadDataOnce(path, parse = true) {
+  const snap = await getDocsFromServer(collection(db, path));
   const parts = snap.docs.map(d => d.data()).filter(p => p && p.d != null);
-  if (!parts.length) return null;
+  if (!parts.length) throw new Error("data is being updated, try again in a minute");
   const n = parts[0].n, ver = parts[0].ver;
   const use = parts.filter(p => p.ver === ver).sort((a, b) => a.i - b.i);
   if (use.length < n) throw new Error("data is being updated, try again in a minute");
-  const bytes = await gunzip(b64ToBytes(use.map(p => p.d).join("")));
-  return JSON.parse(new TextDecoder().decode(bytes));
+  const gz = b64ToBytes(use.map(p => p.d).join(""));
+  return { ver, gz, data: parse ? JSON.parse(new TextDecoder().decode(await gunzip(gz))) : null };
+}
+// the last data is kept on this device, so the app opens at once; newer data is fetched in the background
+const IDB = { open() { return new Promise((ok, no) => { const r = indexedDB.open("cbcrm", 1); r.onupgradeneeded = () => r.result.createObjectStore("data"); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); },
+  async get(k) { const d = await IDB.open(); return new Promise((ok, no) => { const q = d.transaction("data").objectStore("data").get(k); q.onsuccess = () => ok(q.result || null); q.onerror = () => no(q.error); }); },
+  async set(k, v) { const d = await IDB.open(); return new Promise((ok, no) => { const t = d.transaction("data", "readwrite"); t.objectStore("data").put(v, k); t.oncomplete = () => ok(); t.onerror = () => no(t.error); }); },
+  async clear() { const d = await IDB.open(); return new Promise(ok => { const t = d.transaction("data", "readwrite"); t.objectStore("data").clear(); t.oncomplete = () => ok(); t.onerror = () => ok(); }); } };
+function newDataBar() { if (document.getElementById("cb-newdata")) return; const b = h("div", "cbnew"); b.id = "cb-newdata"; b.setAttribute("role", "status");
+  b.appendChild(h("span", null, "New lead data is ready."));
+  const r = h("button", null, "Refresh"); r.type = "button"; r.addEventListener("click", () => location.reload()); b.appendChild(r);
+  const x = h("button", "x", "\u00d7"); x.type = "button"; x.setAttribute("aria-label", "Later"); x.addEventListener("click", () => b.remove()); b.appendChild(x);
+  document.body.appendChild(b); }
+function watchNewData(path, key, ver, soon) {
+  let busy = false;
+  const check = async () => { if (busy) return; busy = true;
+    try { const r = await loadData(path, false); if (r && r.ver !== ver) { await IDB.set(key, { ver: r.ver, gz: r.gz, at: Date.now() }); ver = r.ver; newDataBar(); } } catch (e) {} finally { busy = false; } };
+  if (soon) setTimeout(check, 1500); setInterval(check, 10 * 60 * 1000);
 }
 
 // leads with no usable phone number (fewer than 9 digits) are left out of the app; the sheets and CloudBlue are not touched
@@ -3811,7 +3832,7 @@ window.cbSync = async function (keyB64) {
 
 // ---------- boot ----------
 async function boot(user) {
-  if (!user) { if (!started) showSignIn(); else location.reload(); return; }
+  if (!user) { try { await IDB.clear(); } catch (e) {} if (!started) showSignIn(); else location.reload(); return; }
   const email = (user.email || "").toLowerCase();
   ME = { email, admin: ADMINS.includes(email), ak: "", name: "" };
   msg("Loading your data…");
@@ -3823,7 +3844,14 @@ async function boot(user) {
         const o = h("button", "gbtn ghost", "Use another account"); o.type = "button"; o.addEventListener("click", () => signOut(auth)); gbody.appendChild(o); return; }
       ME.ak = a.data().ak; ME.name = a.data().name || "";
     }
-    const data = await loadData(ME.admin ? "admin/data/parts" : "agents/" + ME.ak + "/parts");
+    const path = ME.admin ? "admin/data/parts" : "agents/" + ME.ak + "/parts", key = ME.email + "|" + path;
+    let cached = null; try { cached = await IDB.get(key); } catch (e) {}
+    if (cached && cached.gz) {
+      let cdata = null; try { cdata = JSON.parse(new TextDecoder().decode(await gunzip(cached.gz))); } catch (e) { console.error(e); }
+      if (cdata) { stage = "while opening: "; startDashboard(cdata); watchNewData(path, key, cached.ver, true); return; }
+    }
+    const res = await loadData(path), data = res && res.data;
+    if (res) { try { await IDB.set(key, { ver: res.ver, gz: res.gz, at: Date.now() }); } catch (e) {} watchNewData(path, key, res.ver); }
     if (!data) { msg(ME.admin ? "Signed in as Basel. No data yet: run the first sync." : "Your data isn't ready yet. Try again later.");
       const o = h("button", "gbtn ghost", "Sign out"); o.type = "button"; o.addEventListener("click", () => signOut(auth)); gbody.appendChild(o); return; }
     stage = "while opening: ";
