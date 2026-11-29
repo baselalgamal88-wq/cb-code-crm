@@ -3858,7 +3858,7 @@ async function boot(user) {
     startDashboard(data);
   } catch (e) {
     console.error(e);
-    msg("Could not load the data (" + stage + (e.message || e.code || "error") + ").", true);
+    msg("Could not load the data (" + stage + (e.message || e.code || "error") + ")." + (ME.admin && e.stack ? " [" + String(e.stack).split("\n").slice(1, 3).map(x => x.trim().replace(/https?:\/\/[^ )]*\//, "")).join(" < ") + "]" : ""), true);
     const r = h("button", "gbtn gold", "Try again"); r.type = "button"; r.addEventListener("click", () => boot(auth.currentUser)); gbody.appendChild(r);
     const o = h("button", "gbtn ghost", "Sign out"); o.type = "button"; o.style.marginTop = "8px"; o.addEventListener("click", () => signOut(auth)); gbody.appendChild(o);
   }
