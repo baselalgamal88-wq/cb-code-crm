@@ -1,27 +1,27 @@
 {
+ "id": "./",
  "name": "CB Code CRM",
  "short_name": "CB CRM",
- "start_url": "./",
+ "description": "Leads, follow-ups and sales for the CB Code team.",
+ "lang": "en",
+ "start_url": "./#today",
  "scope": "./",
  "display": "standalone",
+ "display_override": ["standalone", "minimal-ui"],
+ "orientation": "any",
  "background_color": "#0a1f3d",
  "theme_color": "#0a1f3d",
+ "categories": ["business", "productivity"],
  "icons": [
-  {
-   "src": "icon-192.png",
-   "sizes": "192x192",
-   "type": "image/png"
-  },
-  {
-   "src": "icon-512.png",
-   "sizes": "512x512",
-   "type": "image/png"
-  },
-  {
-   "src": "icon-512.png",
-   "sizes": "512x512",
-   "type": "image/png",
-   "purpose": "maskable"
-  }
+  {"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+  {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+  {"src": "icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable"},
+  {"src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+ ],
+ "shortcuts": [
+  {"name": "Today", "url": "./#today", "icons": [{"src": "icon-192.png", "sizes": "192x192"}]},
+  {"name": "Tasks & reminders", "short_name": "Tasks", "url": "./#tasks", "icons": [{"src": "icon-192.png", "sizes": "192x192"}]},
+  {"name": "All leads", "short_name": "Leads", "url": "./#leads", "icons": [{"src": "icon-192.png", "sizes": "192x192"}]},
+  {"name": "Rotation", "url": "./#rotation", "icons": [{"src": "icon-192.png", "sizes": "192x192"}]}
  ]
 }
