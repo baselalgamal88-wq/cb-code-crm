@@ -3909,6 +3909,11 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catc
   window.addEventListener("beforeinstallprompt",e=>{ e.preventDefault(); deferred=e; show(false); });
   window.addEventListener("appinstalled",()=>{ deferred=null; close(); });
   window.__cbInstall=()=>show(true);
+  // a newer version of the app was downloaded in the background (sw.js): offer a refresh
+  if("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message",ev=>{ if(ev.data!=="cb-app-updated"||document.getElementById("cb-appnew")) return;
+    const b=mk("div","cbnew"); b.id="cb-appnew"; b.setAttribute("role","status"); b.append(mk("span",null,"The app was updated."));
+    const r=mk("button",null,"Refresh"); r.type="button"; r.onclick=()=>location.reload(); const x=mk("button","x","\u00d7"); x.type="button"; x.setAttribute("aria-label","Later"); x.onclick=()=>b.remove();
+    b.append(r,x); document.body.appendChild(b); });
   if(ios) setTimeout(()=>show(false),5000);
 }
 </script>
